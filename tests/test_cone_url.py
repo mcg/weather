@@ -3,7 +3,12 @@ import unittest
 
 from bs4 import BeautifulSoup
 
-from weather.feeds import build_cone_url, find_cone_url, find_cyclones_in_feed
+from weather.feeds import (
+    build_cone_url,
+    find_cone_url,
+    find_cyclones_in_feed,
+    find_speg_model,
+)
 
 EXAMPLE_FEED = os.path.join(
     os.path.dirname(__file__), "fixtures", "feeds", "index-at-storm.xml"
@@ -39,6 +44,42 @@ class TestFindConeUrl(unittest.TestCase):
         self.assertEqual(
             find_cone_url(load_example_feed(), "Isaias"), EXPECTED_CONE_URL
         )
+
+    def test_summary_lookup_uses_namespace_uri_not_prefix(self):
+        for prefix in ("nhc", "storm", ""):
+            with self.subTest(prefix=prefix):
+                declaration = f"xmlns:{prefix}" if prefix else "xmlns"
+                qualifier = f"{prefix}:" if prefix else ""
+                xml = f"""<rss><channel><item>
+                    <title>Summary for Tropical Storm Isaias (AT4/AL092026)</title>
+                    <guid>summary-al092026-202610070852</guid>
+                    <{qualifier}Cyclone {declaration}="https://www.nhc.noaa.gov">
+                        <{qualifier}name>Isaias</{qualifier}name>
+                        <{qualifier}atcf>AL092026</{qualifier}atcf>
+                    </{qualifier}Cyclone>
+                </item></channel></rss>"""
+                soup = BeautifulSoup(xml, "xml")
+                # Simulate the prefix loss even on lxml versions that preserve it.
+                for tag in soup.find_all():
+                    tag.prefix = None
+
+                self.assertEqual(find_cone_url(soup, "Isaias"), EXPECTED_CONE_URL)
+                self.assertEqual(find_speg_model(soup, "Isaias"), "al092026")
+                self.assertIsNone(find_speg_model(soup, "Nobody"))
+
+    def test_summary_lookup_ignores_unrelated_namespace(self):
+        xml = """<rss xmlns:nhc="https://example.com"><channel><item>
+            <title>Summary for Tropical Storm Isaias (AT4/AL092026)</title>
+            <guid>summary-al092026-202610070852</guid>
+            <nhc:Cyclone>
+                <nhc:name>Isaias</nhc:name>
+                <nhc:atcf>AL092026</nhc:atcf>
+            </nhc:Cyclone>
+        </item></channel></rss>"""
+        soup = BeautifulSoup(xml, "xml")
+
+        self.assertIsNone(find_cone_url(soup, "Isaias"))
+        self.assertIsNone(find_speg_model(soup, "Isaias"))
 
     def test_unknown_storm_returns_none(self):
         self.assertIsNone(find_cone_url(load_example_feed(), "Nobody"))

@@ -52,6 +52,7 @@ SUMMARY_LINK_STAMP_PATTERN = re.compile(r"/(\d{6})\.shtml")
 OUTLOOK_TITLE_PATTERN = re.compile(r"Tropical Weather Outlook", re.IGNORECASE)
 FORMATION_CHANCE_PATTERN = re.compile(r"Formation chance", re.IGNORECASE)
 
+NHC_NAMESPACES = {"nhc": "https://www.nhc.noaa.gov"}
 GRAPHICS_BASIN_PREFIXES = {"AL": "AT"}
 CONE_URL_TEMPLATE = (
     "https://www.nhc.noaa.gov/storm_graphics/{graphics_id}/refresh/"
@@ -109,13 +110,14 @@ def _index_summaries(soup: BeautifulSoup) -> list[_SummaryMetadata]:
         item = title.find_parent("item")
         if not isinstance(item, Tag):
             continue
-        cyclone = item.find("nhc:Cyclone")
+        # Match namespace URIs: lxml may omit prefixes in BeautifulSoup's tree.
+        cyclone = item.select_one("nhc|Cyclone", namespaces=NHC_NAMESPACES)
         if not isinstance(cyclone, Tag):
             continue
-        atcf = cyclone.find("nhc:atcf")
+        atcf = cyclone.select_one("nhc|atcf", namespaces=NHC_NAMESPACES)
         if not isinstance(atcf, Tag):
             continue
-        name = cyclone.find("nhc:name")
+        name = cyclone.select_one("nhc|name", namespaces=NHC_NAMESPACES)
         stamp = None
         for tag_name, pattern in (
             ("link", SUMMARY_LINK_STAMP_PATTERN),
